@@ -165,10 +165,13 @@ def process_game(game, force=False):
                 print(f"  [{slug}] CDN verified: sha256={uploaded_hash[:16]}")
 
             elif is_iframe_embed_family(family):
-                raise SkipWithWarning(
-                    f"{family.name} uses a cross-origin iframe embed; not yet supported.",
-                    status="skipped_iframe_embed",
-                )
+                # Cross-origin embeds cannot be mirrored; publish the source
+                # URL directly. Strip fragment (browsers keep query),
+                # skip result-bridge/a.js injection (would be no-op inside
+                # the vendor iframe anyway).
+                clean_url = game['payurl'].split('#', 1)[0]
+                embed_url = clean_url
+                print(f"  [{slug}] iframe-embed publish: {embed_url}")
 
             elif is_mirror_family(family):
                 update_game_status(slug, "mirroring")
