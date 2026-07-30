@@ -208,7 +208,9 @@ def _local_path_for(url: str, base_prefix: str, out_dir: Path) -> Optional[Path]
     if not url.startswith(base_prefix):
         return None
     from urllib.parse import unquote
-    rel = unquote(url[len(base_prefix):])
+    # Strip query string / fragment before mapping to a local file path.
+    tail = url[len(base_prefix):].split('?', 1)[0].split('#', 1)[0]
+    rel = unquote(tail)
     if not rel:
         rel = "index.html"
     # Sanitise: no absolute traversal, keep slashes.
@@ -264,17 +266,36 @@ def mirror_game(entry_url: str, slug: str, title: str,
 
     On success the caller can hand `out_dir` to r2_client.upload_game_directory.
     """
+    # Normalise entry URL: drop fragment (urllib rejects '#') but keep the query
+    # so the source server still returns the right page. Use the query-less URL
+    # to derive the base prefix used for local file layout and resource discovery.
     entry_url = entry_url.rstrip()
+    if '#' in entry_url:
+        entry_url = entry_url.split('#', 1)[0]
     parsed = urlsplit(entry_url)
-    base_prefix = f"{parsed.scheme}://{parsed.netloc}{parsed.path.rsplit('/', 1)[0]}/"
+    entry_path = parsed.path or '/'
+    if entry_path.endswith('/'):
+        base_path = entry_path
+    else:
+        base_path = entry_path.rsplit('/', 1)[0] + '/'
+    base_prefix = f"{parsed.scheme}://{parsed.netloc}{base_path}"
 
     if out_dir is None:
         out_dir = SPUNKIX_STATIC_DIR / "game" / slug
     out_dir = Path(out_dir)
-    # Wipe the directory to avoid mixing content from a prior run.
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Remove any stale mirrored subdirs from a previous run but keep the
+    # entry index.html that downloader.py may have written for us.
+    for child in list(out_dir.iterdir()):
+        if child.name == "index.html":
+            continue
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            try:
+                child.unlink()
+            except OSError:
+                pass
 
     report = MirrorReport(slug=slug, entry_url=entry_url)
     visited: Set[str] = set()
@@ -301,8 +322,15 @@ def mirror_game(entry_url: str, slug: str, title: str,
         try:
             data, ct = _http_get(url)
         except Exception as exc:
-            report.warnings.append(f"fetch failed {url}: {exc}")
-            continue
+            if url == entry_url and local.exists():
+                # network fetch of the entry page failed but downloader.py already left
+                # a copy on disk; reuse it and continue.
+                report.warnings.append(f"entry fetch failed, using disk copy: {exc}")
+                data = local.read_bytes()
+                ct = "text/html"
+            else:
+                report.warnings.append(f"fetch failed {url}: {exc}")
+                continue
 
         # For the entry HTML: rewrite before saving.
         if not html_saved and url == entry_url:

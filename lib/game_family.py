@@ -121,7 +121,13 @@ def detect(html: str) -> GameFamily:
 
 def is_mirror_family(family: GameFamily) -> bool:
     """Families whose HTML+asset tree we can mirror onto our own CDN."""
-    return family.name in {"gamesalad", "gamedistribution", "poki", "y8", "unity", "generic_html5"}
+    return family.name in {"gamesalad", "unity", "generic_html5"}
+
+def is_iframe_embed_family(family: GameFamily) -> bool:
+    """Families that require a remote loader + cross-origin iframe. We can
+    embed them as-is on the site but not mirror their static tree.
+    """
+    return family.name in {"gamedistribution", "poki", "y8"}
 
 
 def is_turbowarp_family(family: GameFamily) -> bool:

@@ -29,8 +29,10 @@ def main():
     print()
 
     ok, error = process_game(game_dict, force=force)
-    if ok:
-        print(f"\nSuccess!")
+    if ok is True:
+        print("\nSuccess!")
+    elif ok is None:
+        print(f"\nSkipped: {getattr(error, 'reason', error)}")
     else:
         print(f"\nFailed: {error}")
         sys.exit(1)

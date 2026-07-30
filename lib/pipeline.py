@@ -19,7 +19,7 @@ from db import update_game_status, log_batch
 from lib.downloader import download_game, download_thumbnail
 from lib.html_processor import process_game_html, validate_game_html
 from lib.r2_client import upload_game_directory, upload_game_shared_asset, upload_thumbnail
-from lib.game_family import detect as detect_game_family, is_mirror_family, is_turbowarp_family
+from lib.game_family import detect as detect_game_family, is_mirror_family, is_iframe_embed_family, is_turbowarp_family
 from lib.mirror_downloader import mirror_game, verify_uploaded_mirror, MirrorError
 from lib.supabase_client import create_game, game_exists, get_game_id, add_tags
 from lib.content_optimizer import optimize_content
@@ -163,6 +163,12 @@ def process_game(game, force=False):
                 print(f"  [{slug}] Verifying uploaded HTML...")
                 uploaded_hash = _verify_uploaded_game(embed_url, local_index)
                 print(f"  [{slug}] CDN verified: sha256={uploaded_hash[:16]}")
+
+            elif is_iframe_embed_family(family):
+                raise SkipWithWarning(
+                    f"{family.name} uses a cross-origin iframe embed; not yet supported.",
+                    status="skipped_iframe_embed",
+                )
 
             elif is_mirror_family(family):
                 update_game_status(slug, "mirroring")
