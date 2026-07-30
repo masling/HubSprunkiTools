@@ -19,6 +19,8 @@ from db import update_game_status, log_batch
 from lib.downloader import download_game, download_thumbnail
 from lib.html_processor import process_game_html, validate_game_html
 from lib.r2_client import upload_game_directory, upload_game_shared_asset, upload_thumbnail
+from lib.game_family import detect as detect_game_family, is_mirror_family, is_turbowarp_family
+from lib.mirror_downloader import mirror_game, verify_uploaded_mirror, MirrorError
 from lib.supabase_client import create_game, game_exists, get_game_id, add_tags
 from lib.content_optimizer import optimize_content
 from lib.seo_translate import trigger_translation
@@ -108,6 +110,15 @@ def _verify_uploaded_game(embed_url, local_index):
     return local_hash
 
 
+class SkipWithWarning(RuntimeError):
+    """Raised when a game cannot proceed but the batch should continue."""
+
+    def __init__(self, reason: str, status: str = 'skipped_unknown_family'):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
 def process_game(game, force=False):
     """Process a single game through the full pipeline.
     
@@ -134,18 +145,62 @@ def process_game(game, force=False):
             print(f"  [{slug}] Downloading from {game['payurl']}...")
             download_game(game["payurl"], slug, skip_if_exists=False)
 
-            print(f"  [{slug}] Processing HTML...")
-            changes = process_game_html(local_index, slug, game["title"])
-            if changes:
-                print(f"  [{slug}] HTML: {', '.join(changes)}")
+            probe_html = local_index.read_text("utf-8", errors="replace")
+            family = detect_game_family(probe_html)
+            print(f"  [{slug}] Detected family: {family.name}"
+                  + (f" (ad SDKs: {sorted(family.ad_sdks)})" if family.ad_sdks else ""))
 
-            update_game_status(slug, "uploading_cdn")
-            print(f"  [{slug}] Uploading to CDN...")
-            embed_url = upload_game_directory(game_dir, slug)
-            print(f"  [{slug}] CDN: {embed_url}")
-            print(f"  [{slug}] Verifying uploaded HTML...")
-            uploaded_hash = _verify_uploaded_game(embed_url, local_index)
-            print(f"  [{slug}] CDN verified: sha256={uploaded_hash[:16]}")
+            if is_turbowarp_family(family):
+                print(f"  [{slug}] Processing HTML (turbowarp)...")
+                changes = process_game_html(local_index, slug, game["title"])
+                if changes:
+                    print(f"  [{slug}] HTML: {', '.join(changes)}")
+
+                update_game_status(slug, "uploading_cdn")
+                print(f"  [{slug}] Uploading to CDN...")
+                embed_url = upload_game_directory(game_dir, slug)
+                print(f"  [{slug}] CDN: {embed_url}")
+                print(f"  [{slug}] Verifying uploaded HTML...")
+                uploaded_hash = _verify_uploaded_game(embed_url, local_index)
+                print(f"  [{slug}] CDN verified: sha256={uploaded_hash[:16]}")
+
+            elif is_mirror_family(family):
+                update_game_status(slug, "mirroring")
+                print(f"  [{slug}] Mirroring {family.engine or family.name} game...")
+                try:
+                    report = mirror_game(
+                        entry_url=game["payurl"], slug=slug,
+                        title=game["title"], ad_sdks=family.ad_sdks,
+                        out_dir=game_dir,
+                    )
+                except MirrorError as err:
+                    raise SkipWithWarning(
+                        f"mirror download failed: {err}",
+                        status="mirror_verify_failed",
+                    )
+                print(f"  [{slug}] Mirrored {report.fetched} files, {report.bytes} bytes"
+                      + (f", warnings={len(report.warnings)}" if report.warnings else ""))
+
+                update_game_status(slug, "uploading_cdn")
+                print(f"  [{slug}] Uploading to CDN...")
+                embed_url = upload_game_directory(game_dir, slug)
+                print(f"  [{slug}] CDN: {embed_url}")
+
+                print(f"  [{slug}] Verifying mirrored assets on CDN...")
+                try:
+                    verify_uploaded_mirror(GAME_CDN_URL, slug, game_dir)
+                except MirrorError as err:
+                    raise SkipWithWarning(
+                        f"mirror verify failed: {err}",
+                        status="mirror_verify_failed",
+                    )
+                print(f"  [{slug}] Mirror verified")
+
+            else:
+                raise SkipWithWarning(
+                    f"unrecognised game family for {game.get('payurl') or 'unknown source'}",
+                    status="skipped_unknown_family",
+                )
         else:
             print(f"  [{slug}] Valid copy already on CDN, skip download/upload")
 
@@ -222,6 +277,13 @@ def process_game(game, force=False):
         log_batch(today, slug, "done", duration)
         print(f"  [{slug}] DONE in {duration:.1f}s")
         return True, None
+
+    except SkipWithWarning as skip:
+        duration = time.time() - start
+        update_game_status(slug, skip.status, error=skip.reason)
+        log_batch(today, slug, skip.status, duration, skip.reason)
+        print(f"  [{slug}] SKIP ({skip.status}): {skip.reason}")
+        return None, skip
 
     except Exception as e:
         duration = time.time() - start

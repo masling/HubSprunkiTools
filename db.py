@@ -116,7 +116,8 @@ def get_stats():
             SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) as published,
             SUM(CASE WHEN status = 'exists' THEN 1 ELSE 0 END) as exists_local,
             SUM(CASE WHEN status IN ('failed', 'error') THEN 1 ELSE 0 END) as failed,
-            SUM(CASE WHEN status NOT IN ('done','pending','published','exists','failed','error') THEN 1 ELSE 0 END) as in_progress
+            SUM(CASE WHEN status IN ('mirror_verify_failed','skipped_unknown_family') THEN 1 ELSE 0 END) as skipped,
+            SUM(CASE WHEN status NOT IN ('done','pending','published','exists','failed','error','mirror_verify_failed','skipped_unknown_family') THEN 1 ELSE 0 END) as in_progress
         FROM games_queue
     """).fetchone()
     today_stats = conn.execute("""
@@ -124,7 +125,8 @@ def get_stats():
             COUNT(*) as total,
             SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) as success,
             SUM(CASE WHEN status IN ('failed', 'error') THEN 1 ELSE 0 END) as failed,
-            SUM(CASE WHEN status NOT IN ('done','failed','error') THEN 1 ELSE 0 END) as in_progress
+            SUM(CASE WHEN status IN ('mirror_verify_failed','skipped_unknown_family') THEN 1 ELSE 0 END) as skipped,
+            SUM(CASE WHEN status NOT IN ('done','failed','error','mirror_verify_failed','skipped_unknown_family') THEN 1 ELSE 0 END) as in_progress
         FROM batch_log WHERE batch_date = ?
     """, (today,)).fetchone()
     daily = conn.execute("""
