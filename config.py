@@ -105,6 +105,14 @@ DAILY_BATCH_SIZE = int(os.getenv("DAILY_BATCH_SIZE", "10"))
 DOWNLOAD_TIMEOUT = int(os.getenv("DOWNLOAD_TIMEOUT", "120"))
 MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))
 
+
+# --- Iframe-embed families (GameDistribution/Poki/Y8) ---
+# These vendors gate embeds by publisher domain. Keep OFF until you have a
+# real Publisher siteId; otherwise the iframe will show a "not available
+# here" block-and-redirect page instead of the actual game.
+IFRAME_EMBED_ENABLED = os.getenv("IFRAME_EMBED_ENABLED", "false").lower() in ("1", "true", "yes")
+GD_SITE_ID = os.getenv("GD_SITE_ID", "")
+
 def validate():
     errors = []
     if not SUPABASE_KEY:

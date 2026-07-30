@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import (
     GAME_CDN_URL, SITE_URL, TARGET_LOCALES, DEFAULT_CATEGORY,
     SPUNKIX_STATIC_DIR, SSL_CTX,
+    IFRAME_EMBED_ENABLED, GD_SITE_ID,
 )
 from db import update_game_status, log_batch
 from lib.downloader import download_game, download_thumbnail
@@ -165,11 +166,21 @@ def process_game(game, force=False):
                 print(f"  [{slug}] CDN verified: sha256={uploaded_hash[:16]}")
 
             elif is_iframe_embed_family(family):
-                # Cross-origin embeds cannot be mirrored; publish the source
-                # URL directly. Strip fragment (browsers keep query),
-                # skip result-bridge/a.js injection (would be no-op inside
-                # the vendor iframe anyway).
+                if not IFRAME_EMBED_ENABLED:
+                    raise SkipWithWarning(
+                        f"{family.name} iframe-embed publishing is disabled"
+                        f" (set IFRAME_EMBED_ENABLED=true and GD_SITE_ID after"
+                        f" registering a publisher).",
+                        status="skipped_iframe_embed",
+                    )
+                # Strip fragment; browsers keep the query so vendor
+                # referrer checks still pass. If we have a publisher
+                # siteId for GameDistribution, append it so the vendor
+                # does not intercept the embed with a domain block page.
                 clean_url = game['payurl'].split('#', 1)[0]
+                if family.name == 'gamedistribution' and GD_SITE_ID:
+                    sep = '&' if '?' in clean_url else '?'
+                    clean_url = f"{clean_url}{sep}siteId={GD_SITE_ID}"
                 embed_url = clean_url
                 print(f"  [{slug}] iframe-embed publish: {embed_url}")
 
