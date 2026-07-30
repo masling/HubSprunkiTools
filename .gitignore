@@ -1,0 +1,26 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Runtime data (SQLite queue, logs, ephemeral outputs)
+data/
+!data/.gitkeep
+*.log
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# OS / editor cruft
+.DS_Store
+.vscode/
+.idea/
+
+# Ad-hoc backups
+.codex-backup-*/
+*.pre-*.py
